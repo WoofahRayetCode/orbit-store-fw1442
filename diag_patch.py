@@ -32,6 +32,8 @@ DIAG_C = r'''
 #include <ucontext.h>
 #include <unistd.h>
 
+int main(int argc, char **argv);
+
 static void orbit_diag_write(const char *text, size_t length) {
     if (!length) return;
     int fd = open("/data/orbit-store/diag.txt", O_WRONLY | O_CREAT | O_APPEND, 0644);
@@ -53,6 +55,8 @@ void orbit_diag_marker(const char *text) {
     }
 }
 
+void *orbit_diag_anchor(void) { return (void *)&orbit_diag_anchor; }
+
 static void orbit_diag_crash(int sig, siginfo_t *info, void *voidctx) {
     ucontext_t *uc = (ucontext_t *)voidctx;
     uintptr_t rip = 0, rsp = 0, rbp = 0;
@@ -63,22 +67,37 @@ static void orbit_diag_crash(int sig, siginfo_t *info, void *voidctx) {
     }
     char line[512];
     int n = snprintf(line, sizeof line,
-        "CRASH sig=%d code=%d addr=%p rip=%p rsp=%p rbp=%p\n",
+        "CRASH sig=%d code=%d addr=%p rip=%p rsp=%p rbp=%p anchor=%p main=%p\n",
         sig, info ? info->si_code : 0, info ? info->si_addr : (void *)0,
-        (void *)rip, (void *)rsp, (void *)rbp);
+        (void *)rip, (void *)rsp, (void *)rbp, (void *)&orbit_diag_anchor, (void *)&main);
     if (n > 0) orbit_diag_write(line, (size_t)n < sizeof line ? (size_t)n : sizeof line);
-    if (rsp > 4096 && rsp < 0x00007fffffffffffUL) {
-        const uintptr_t *sp = (const uintptr_t *)rsp;
-        int len = snprintf(line, sizeof line, "stack:");
-        if (len < 0) len = 0;
-        for (int i = 0; i < 16 && len < (int)sizeof line - 24; i++) {
-            n = snprintf(line + len, sizeof line - (size_t)len, " %lx", (unsigned long)sp[i]);
+    /* Raw signal context: kernel layout may differ from the SDK headers. */
+    const uint64_t *raw = (const uint64_t *)voidctx;
+    for (int row = 0; row < 16; row++) {
+        int len = snprintf(line, sizeof line, "uc[%03d]:", row * 8);
+        if (len < 0) break;
+        for (int i = 0; i < 8; i++) {
+            n = snprintf(line + len, sizeof line - (size_t)len, " %016llx",
+                         (unsigned long long)raw[row * 8 + i]);
             if (n <= 0) break;
             len += n;
         }
         if (len < (int)sizeof line - 2) {
             line[len++] = '\n';
             orbit_diag_write(line, (size_t)len);
+        }
+    }
+    /* Frame-pointer walk from the context rbp. */
+    if (rbp > 0x10000 && rbp < 0x00007fffffffffffUL && (rbp & 7) == 0) {
+        const uintptr_t *frame = (const uintptr_t *)rbp;
+        for (int depth = 0; depth < 12; depth++) {
+            uintptr_t next = frame[0];
+            uintptr_t ret = frame[1];
+            n = snprintf(line, sizeof line, "frame[%d] rbp=%lx ret=%lx\n", depth,
+                         (unsigned long)next, (unsigned long)ret);
+            if (n > 0) orbit_diag_write(line, (size_t)n);
+            if (next <= (uintptr_t)frame || next > 0x00007fffffffffffUL || (next & 7) != 0) break;
+            frame = (const uintptr_t *)next;
         }
     }
     _exit(128 + sig);

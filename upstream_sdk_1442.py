@@ -31,7 +31,7 @@ for line in dockerfile.read_text().splitlines(keepends=True):
             f"    && test \"$(git -C /tmp/sdk rev-parse HEAD)\" = \"{commit}\" \\\n"
             "    && grep -q 'case 0x14420000:' /tmp/sdk/crt/kernel.c \\\n"
             "    && make -C /tmp/sdk DESTDIR=/opt/ps5-payload-sdk clean install \\\n"
-            "    && LLVM_CONFIG=/usr/bin/llvm-config-19 /tmp/sdk/libcxx.sh \\\n"
+            "    && LLVM_CONFIG=/usr/bin/llvm-config-19 PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk /tmp/sdk/libcxx.sh \\\n"
             "    && rm -rf /tmp/sdk\n"
         )
     else:

@@ -7,6 +7,7 @@ on:
     paths:
       - Dockerfile
       - check_elf.py
+      - fix_power_work.py
       - .github/workflows/build-fw1442.yml
 
 permissions:
@@ -41,6 +42,11 @@ jobs:
           unzip -q "$work/bundle.zip" -d "$work/bundle"
           (cd "$work/bundle" && sha256sum -c --quiet SOURCE-SHA256SUMS)
           tar -xzf "$work/bundle/orbit-store-$ORBIT_VERSION-source.tar.gz" -C "$work/src"
+
+      - name: Apply power/work LAN fix
+        run: |
+          set -euo pipefail
+          python3 fix_power_work.py "$RUNNER_TEMP/orbit/src/orbit-store-$ORBIT_VERSION"
 
       - name: Build container tools (SDK 14.42, Rust 1.100.0, Deno)
         run: docker build --build-arg "SDK_COMMIT=$SDK_COMMIT" -t orbit-build:fw1442 .

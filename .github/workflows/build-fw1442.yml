@@ -1,0 +1,86 @@
+name: Build lennyRBLX Orbit Store for firmware 14.42
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - Dockerfile
+      - check_elf.py
+      - .github/workflows/build-fw1442.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: orbit-fw1442-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  ORBIT_VERSION: 1.9.7-community.14
+  BUNDLE_URL: https://github.com/lennyRBLX/orbit-store-ps5/releases/download/v1.9.7-community.14/orbit-store-1.9.7-community.14-source-bundle.zip
+  BUNDLE_SHA256: 9f8ea059b8a444eb4c155c2a642b9b2ac60d737c42991ab312f05b0bab4b01ac
+  SDK_COMMIT: dfcd88c5b30c6afd60a8ee771e46fef23e6a6aa0
+
+jobs:
+  payload:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download and unpack lennyRBLX source bundle
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/orbit"
+          mkdir -p "$work/bundle" "$work/src" "$work/toolchain" "$work/out"
+          curl -fL --retry 3 --silent --show-error "$BUNDLE_URL" -o "$work/bundle.zip"
+          echo "$BUNDLE_SHA256  $work/bundle.zip" | sha256sum -c -
+          unzip -q "$work/bundle.zip" -d "$work/bundle"
+          (cd "$work/bundle" && sha256sum -c --quiet SOURCE-SHA256SUMS)
+          tar -xzf "$work/bundle/orbit-store-$ORBIT_VERSION-source.tar.gz" -C "$work/src"
+
+      - name: Build container tools (SDK 14.42, Rust 1.100.0, Deno)
+        run: docker build --build-arg "SDK_COMMIT=$SDK_COMMIT" -t orbit-build:fw1442 .
+
+      - name: Build orbit_store.elf
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/orbit"
+          docker run --rm \
+            -v "$work:/work" \
+            -w "/work/src/orbit-store-$ORBIT_VERSION" \
+            -e ORBIT_DEP_SOURCES=/work/bundle \
+            -e ORBIT_TOOLCHAIN=/work/toolchain \
+            -e CARGO_TARGET_ORBIT_PS5_RUSTFLAGS="--remap-path-prefix=/usr/local/cargo=/cargo --remap-path-prefix=/root=/home/build" \
+            -e BUILD_JOBS="$(nproc)" \
+            orbit-build:fw1442 bash -c 'cargo xtask build payload'
+
+      - name: Verify ELF and stage artifact
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/orbit"
+          tree="$work/src/orbit-store-$ORBIT_VERSION"
+          cp "$tree/build/orbit_store.elf" "$work/out/orbit_store.elf"
+          docker run --rm \
+            -v "$work/out:/out" \
+            -v "$tree/build:/build:ro" \
+            orbit-build:fw1442 python3 /usr/local/bin/check_elf.py /out/orbit_store.elf /build/orbit_runtime.elf
+          (cd "$work/out" && sha256sum orbit_store.elf | tee orbit_store.elf.sha256)
+          {
+            echo "Orbit Store $ORBIT_VERSION (lennyRBLX Community Fork) for PS5 firmware 14.42"
+            echo "Source bundle: $BUNDLE_URL"
+            echo "Source bundle SHA-256: $BUNDLE_SHA256"
+            echo "PS5 payload SDK: https://github.com/ps5-payload-dev/sdk/tree/$SDK_COMMIT"
+            echo "Workflow run: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          } > "$work/out/BUILD-INFO.txt"
+          cp "$work/bundle/LICENSE" "$work/bundle/THIRD-PARTY-NOTICES.md" "$work/out/"
+          cp -r "$work/bundle/licenses" "$work/out/"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: orbit_store-1.9.7-community.14-fw14.42
+          path: ${{ runner.temp }}/orbit/out
+          if-no-files-found: error

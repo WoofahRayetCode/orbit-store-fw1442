@@ -20,7 +20,7 @@ for line in dockerfile.read_text().splitlines(keepends=True):
             "RUN apt-get update && apt-get install -y --no-install-recommends "
             "autoconf automake bash build-essential ca-certificates clang-19 cmake curl git "
             "libbz2-dev libcurl4-openssl-dev liblzma-dev libmicrohttpd-dev libssl-dev "
-            "libtool lld-19 llvm-19 make perl pkg-config python3 unzip xz-utils zlib1g-dev "
+            "libtool lld-19 llvm-19 make perl pkg-config python3 unzip wget xz-utils zlib1g-dev zstd "
             "&& rm -rf /var/lib/apt/lists/*\n"
         )
     elif "ps5-payload-sdk.zip" in line:

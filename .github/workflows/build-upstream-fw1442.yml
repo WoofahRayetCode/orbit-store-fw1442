@@ -81,11 +81,11 @@ jobs:
           work="$RUNNER_TEMP/orbit"
           tree="$work/src/orbit-store-$ORBIT_VERSION"
           cp "$tree/build/orbit_store.elf" "$work/out/orbit_store.elf"
-          docker run --rm \
+          docker run --rm --entrypoint python3 \
             -v "$work/out:/out" \
             -v "$tree/build:/build:ro" \
             -v "$PWD/check_elf.py:/check_elf.py:ro" \
-            orbit-sdk:0.43 python3 /check_elf.py /out/orbit_store.elf /build/orbit_runtime.elf
+            orbit-sdk:0.43 /check_elf.py /out/orbit_store.elf /build/orbit_runtime.elf
           (cd "$work/out" && sha256sum orbit_store.elf | tee orbit_store.elf.sha256)
           {
             echo "Orbit Store $ORBIT_VERSION (official upstream, Orbit Zero receiver) for PS5 firmware 14.42"
